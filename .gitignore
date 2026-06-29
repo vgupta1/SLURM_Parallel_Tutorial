@@ -1,0 +1,6 @@
+# Experiment outputs (per-task CSVs, combined tables, SLURM logs)
+outputs/
+
+# Python
+__pycache__/
+*.pyc
