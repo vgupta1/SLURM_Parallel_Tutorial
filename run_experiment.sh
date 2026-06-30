@@ -1,47 +1,24 @@
 #!/bin/bash
-# ===========================================================================
-# SLURM ARRAY JOB TEMPLATE  --  embarrassingly parallel experiments
-# ===========================================================================
-# Submit with:   sbatch run_experiment.sh
-#
-# `--array=0-99` tells SLURM to launch 100 INDEPENDENT copies of this script,
-# each with a different value of the environment variable $SLURM_ARRAY_TASK_ID
-# (0, 1, 2, ... 99).  We do almost nothing here except hand that integer to the
-# Python script, which uses it to pick exactly one experiment configuration.
-#
-# IMPORTANT: the array upper bound must match the size of the grid built in
-# experiment.py.  Here the grid is 4 sample-sizes x 25 trials = 100 configs,
-# so the valid task ids are 0..99  ->  --array=0-99.
-# ---------------------------------------------------------------------------
+# SLURM array job: run experiment.py once per setting, all in parallel.
+# Submit with:  sbatch run_experiment.sh
 
 #SBATCH --job-name=montecarlo_pi
-#SBATCH --array=0-99              # one task per config; MUST match len(grid)
-#SBATCH --ntasks=1               # each task is a single process...
-#SBATCH --cpus-per-task=1        # ...on a single CPU (this toy is serial)
+# --array sets the task ids (0-99 = one per setting, must match the list length).
+# REQUIRED: the %20 caps how many run AT ONCE. Always set a cap -- the cluster is
+# shared, so don't grab every free node. 20 simultaneous tasks is plenty here.
+#SBATCH --array=0-99%20
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=1GB
 #SBATCH --time=00:10:00
-#SBATCH --output=outputs/slurmlogs/%x_%A_%a.out   # %x=job-name %A=array-job-id %a=task-id
+#SBATCH --output=outputs/slurmlogs/%x_%A_%a.out
 #SBATCH --error=outputs/slurmlogs/%x_%A_%a.err
 
-# Optional: throttle how many tasks run at once by appending %N to --array,
-# e.g.  #SBATCH --array=0-99%20   runs at most 20 tasks simultaneously.
-# Useful when each task needs a scarce resource (a license, lots of memory).
-
-set -euo pipefail
-
-# Make sure the log directory exists (SLURM will not create it for you).
 mkdir -p outputs/slurmlogs
 
-# --- Environment setup -----------------------------------------------------
-# Replace these with whatever your cluster needs: `module load ...`,
-# `conda activate ...`, `source venv/bin/activate`, etc.  The toy example has
-# no dependencies, so plain `python3` is enough.
-#
-#   module purge
-#   module load python/3.11
-#   conda activate myenv
+# Set up Python. On CARC, load it with the module system:
+module purge
+module load python/3.11.14
 
-# --- The one line that matters ---------------------------------------------
-# Pass this task's index to the script.  Everything else (which config to run,
-# where to save) is decided inside experiment.py from this single integer.
+# Run THIS task's experiment. SLURM fills in $SLURM_ARRAY_TASK_ID (0..99).
 python3 experiment.py "${SLURM_ARRAY_TASK_ID}"

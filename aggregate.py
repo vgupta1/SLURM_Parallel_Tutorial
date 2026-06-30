@@ -1,62 +1,39 @@
 #!/usr/bin/env python3
-"""Combine the many per-task result files into one table.
+"""Combine the per-task result files into one table.
 
-Each parallel task wrote its own one-row CSV (so they never collided).  Once
-the array job has finished, the "reduce" step is just: glob those files and
-concatenate them.  This script also prints a small per-sample-size summary so
-you can see the Monte Carlo error shrink as the sample count grows.
+Each array task wrote outputs/result_<index>.csv. After the job finishes, run
+this to glue them into outputs/combined.csv and print a quick summary.
 
-Usage:
-    python aggregate.py <run_id>      # e.g. the SLURM_ARRAY_JOB_ID
-    python aggregate.py local         # if you ran it off-cluster
-
-Writes outputs/<run_id>/combined.csv and prints a summary to stdout.
-Pure standard library -- no pandas required.
+This step is optional and intentionally problem-specific: it assumes the format
+experiment.py wrote (one-row CSVs with these columns). If your experiment saves
+something else, adapt this script to match -- it's a template, not a fixed tool.
 """
 
 import csv
 import glob
-import os
-import sys
 from collections import defaultdict
 
+paths = sorted(glob.glob("outputs/result_*.csv"))
+if not paths:
+    raise SystemExit("No result files found in outputs/. Did the job run?")
 
-def main():
-    if len(sys.argv) < 2:
-        raise SystemExit("Usage: python aggregate.py <run_id>   (e.g. 'local')")
-    run_id = sys.argv[1]
+rows = []
+for p in paths:
+    with open(p, newline="") as f:
+        rows.extend(csv.DictReader(f))
 
-    run_dir = os.path.join("outputs", run_id)
-    paths = sorted(glob.glob(os.path.join(run_dir, "task*.csv")))
-    if not paths:
-        raise SystemExit(f"No task*.csv files found in {run_dir}/")
+with open("outputs/combined.csv", "w", newline="") as f:
+    writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+print(f"Combined {len(rows)} files -> outputs/combined.csv\n")
 
-    # --- gather every task's row ---
-    rows = []
-    for p in paths:
-        with open(p, newline="") as f:
-            rows.extend(csv.DictReader(f))
+# Quick summary: mean absolute error per sample size.
+by_n = defaultdict(list)
+for r in rows:
+    by_n[int(r["n_samples"])].append(float(r["abs_error"]))
 
-    # --- write the combined table ---
-    combined_path = os.path.join(run_dir, "combined.csv")
-    fieldnames = list(rows[0].keys())
-    with open(combined_path, "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-    print(f"Combined {len(rows)} task files -> {combined_path}\n")
-
-    # --- summarize: mean absolute error per sample size ---
-    by_n = defaultdict(list)
-    for r in rows:
-        by_n[int(r["n_samples"])].append(float(r["abs_error"]))
-
-    print(f"{'n_samples':>12} {'trials':>8} {'mean_abs_err':>14}")
-    print("-" * 36)
-    for n in sorted(by_n):
-        errs = by_n[n]
-        print(f"{n:>12} {len(errs):>8} {sum(errs) / len(errs):>14.6f}")
-
-
-if __name__ == "__main__":
-    main()
+print(f"{'n_samples':>12} {'trials':>8} {'mean_abs_err':>14}")
+for n in sorted(by_n):
+    errs = by_n[n]
+    print(f"{n:>12} {len(errs):>8} {sum(errs) / len(errs):>14.6f}")
